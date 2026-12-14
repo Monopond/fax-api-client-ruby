@@ -76,9 +76,13 @@ class MonopondSOAPClientV2
     end
   end
 
+  # Use a local WSDL for offline previews. The returned request contains credentials.
+  def build_send_fax_request(request)
+    @client.build_request(:send_fax, **send_fax_options(request))
+  end
+
   def sendFax(request)
-    body = SendFaxRequestEnvelope.new.to_s(request, @wssetoken, @namespace)
-    response = @client.call(:send_fax, xml: body, soap_action: '')
+    response = @client.call(:send_fax, **send_fax_options(request))
     MonopondSendFaxResponse.new(response.body.fetch(:send_fax_response))
   end
 
@@ -102,6 +106,11 @@ class MonopondSOAPClientV2
   end
 
   private
+
+  def send_fax_options(request)
+    body = SendFaxRequestEnvelope.new.to_s(request, @wssetoken, @namespace)
+    { xml: body, soap_action: '' }
+  end
 
   def references(request)
     refs = { 'MessageRef' => request.messageRef, 'SendRef' => request.sendRef,
@@ -292,7 +301,7 @@ class MonopondSendFaxResponse
   attr_accessor :faxMessages
 
   def initialize(response)
-    rows = response.dig(:fax_messages, :fax_message)
+    rows = response&.dig(:fax_messages, :fax_message)
     rows = [rows] unless rows.is_a?(Array)
     @faxMessages = rows.compact.map { |row| MonopondFaxMessageResponse.new(row) }
   end
@@ -307,6 +316,8 @@ class MonopondFaxStatusResponse < MonopondSendFaxResponse
 
   def initialize(response)
     super
+    return if response.nil?
+
     @faxStatusTotals = MonopondFaxStatusTotalsResponse.new(response[:fax_status_totals]) if response[:fax_status_totals]
     @faxResultsTotals = MonopondFaxResultTotalsResponse.new(response[:fax_results_totals]) if response[:fax_results_totals]
   end

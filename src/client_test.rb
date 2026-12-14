@@ -1,5 +1,5 @@
 require 'minitest/autorun'
-require_relative 'monopondSOAPClient'
+require_relative 'main'
 
 class ClientTest < Minitest::Test
   def setup
@@ -46,6 +46,28 @@ class ClientTest < Minitest::Test
     assert_equal %w[MessageRef SendTo SendFrom Documents Blocklists ScheduledStartTime], fax.element_children.map(&:name)
     assert_equal 'ref&1', fax.at_xpath('MessageRef').text
     assert_equal 'true', fax.at_xpath('Blocklists')['dncr']
+  end
+
+  def test_offline_example_builds_a_complete_send_request
+    request = OfflineExample.prepare(@client)
+    xml = Nokogiri::XML(request.body) { |config| config.strict.nonet }
+    root = xml.at_xpath('//*[local-name()="SendFaxRequest"]')
+    assert_valid_payload(root)
+    assert_equal 'example-reference', root.at_xpath('FaxMessages/FaxMessage/MessageRef').text
+    assert_equal 'EXAMPLE-ONLY', root.at_xpath('FaxMessages/FaxMessage/SendTo').text
+    document = root.at_xpath('Documents/Document')
+    assert_equal 'sample.txt', document.at_xpath('FileName').text
+    assert_equal Base64.strict_encode64('Sample document'), document.at_xpath('FileData').text
+    assert_equal '0', document.at_xpath('Order').text
+  end
+
+  def test_empty_response_elements
+    # Savon can parse an empty SOAP response element as nil.
+    assert_empty MonopondSendFaxResponse.new(nil).faxMessages
+    status = MonopondFaxStatusResponse.new(nil)
+    assert_empty status.faxMessages
+    assert_nil status.faxStatusTotals
+    assert_nil status.faxResultsTotals
   end
 
   def test_reference_required_and_control_messages_ordered
