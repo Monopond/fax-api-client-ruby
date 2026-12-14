@@ -1,232 +1,119 @@
-require 'rubygems'
 require 'builder'
 require 'savon'
 
 class MonopondSOAPClientV2
+  NAMESPACE = 'https://api.monopond.com/fax/soap/v2.1'.freeze
   attr_accessor :wsdl, :wssetoken, :client
-  def initialize (wssetoken, wsdl)
+
+  def initialize(wssetoken, wsdl, namespace: NAMESPACE)
     @wssetoken = wssetoken
     @wsdl = wsdl
-    @client = Savon.client(wsdl: @wsdl,
-        wsse_auth: [@wssetoken.username, @wssetoken.password],
-        env_namespace: :soapenv,
-        namespace:'https://api.monopond.com/fax/soap/v2', namespace_identifier: :v2,
-        pretty_print_xml: true)
-
+    @namespace = namespace
+    @client = Savon.client(wsdl: wsdl, log: false, ssl_verify_mode: :peer,
+                           wsse_auth: [wssetoken.username, wssetoken.password],
+                           env_namespace: :soapenv, namespace: namespace,
+                           namespace_identifier: :v2)
   end
 
   class SendFaxRequestEnvelope
-    def to_s(sendFaxRequest, wsse)
-      @xml = Builder::XmlMarkup.new
-      @xml.tag!("soapenv:Envelope",
-        "xmlns:soapenv" => "http://schemas.xmlsoap.org/soap/envelope/",
-        "xmlns:wsse" => "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd",
-        "xmlns:v2" => "https://api.monopond.com/fax/soap/v2"
-        ) {
-        @xml.tag!("soapenv:Header") {
-          @xml.tag!("wsse:Security", "soapenv:mustUnderstand" => "1") {
-            @xml.tag!("wsse:UsernameToken") {
-              @xml.tag!("wsse:Username"){ @xml.text! wsse.username }
-              @xml.tag!("wsse:Password"){ @xml.text! wsse.password }
-            }
-          }
-        }
-        @xml.tag!("soapenv:Body") {
-          @xml.tag!("v2:SendFaxRequest"){
-
-            @xml.FaxMessages {
-              for faxMessage in sendFaxRequest.faxMessages
-                @xml.FaxMessage{ |fax|
-                  fax.MessageRef(faxMessage.messageRef)
-                  fax.SendTo(faxMessage.sendTo)
-
-                  unless faxMessage.documents.nil?
-                    @xml.Documents {
-                      for document in faxMessage.documents
-                        @xml.Document{ |doc|
-                          doc.FileName(document.fileName);
-                          doc.FileData(document.fileData);
-                          unless document.order.nil?
-                            doc.Order(document.order);
-                          end
-                        }
-                      end
-                    }
-                  end
-
-                  unless faxMessage.sendFrom.nil?
-                    @xml.SendFrom(faxMessage.sendFrom)
-                  end
-
-                  unless faxMessage.resolution.nil?
-                    @xml.Resolution(faxMessage.resolution)
-                  end
-
-                  unless faxMessage.scheduledStartTime.nil?
-                    @xml.ScheduledStartTime(faxMessage.scheduledStartTime)
-                  end
-
-                  unless faxMessage.blocklists.nil?
-                    @xml.Blocklists(faxMessage.blocklists)
-                  end
-
-                  unless faxMessage.retries.nil?
-                    @xml.Retries(faxMessage.retries)
-                  end
-
-                  unless faxMessage.busyRetries.nil?
-                    @xml.BusyRetries(faxMessage.busyRetries)
-                  end
-
-                  unless faxMessage.headerFormat.nil?
-                    @xml.HeaderFormat(faxMessage.headerFormat)
-                  end
-
-                }
-              end
-            }
-
-            unless sendFaxRequest.broadcastRef.nil?
-              @xml.BroadcastRef(sendFaxRequest.broadcastRef)
+    def to_s(request, token, namespace = NAMESPACE)
+      xml = Builder::XmlMarkup.new
+      xml.tag!('soapenv:Envelope',
+               'xmlns:soapenv' => 'http://schemas.xmlsoap.org/soap/envelope/',
+               'xmlns:wsse' => 'http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd',
+               'xmlns:v2' => namespace) do
+        xml.tag!('soapenv:Header') do
+          xml.tag!('wsse:Security', 'soapenv:mustUnderstand' => '1') do
+            xml.tag!('wsse:UsernameToken') do
+              xml.tag!('wsse:Username', token.username)
+              xml.tag!('wsse:Password', token.password)
             end
-
-            unless sendFaxRequest.sendRef.nil?
-              @xml.SendRef(sendFaxRequest.sendRef)
-            end
-
-            unless sendFaxRequest.sendFrom.nil?
-              @xml.SendFrom(sendFaxRequest.sendFrom)
-            end
-
-            unless sendFaxRequest.resolution.nil?
-              @xml.Resolution(sendFaxRequest.resolution)
-            end
-
-            unless sendFaxRequest.scheduledStartTime.nil?
-              @xml.ScheduledStartTime(sendFaxRequest.scheduledStartTime)
-            end
-
-            unless sendFaxRequest.blocklists.nil?
-              @xml.Blocklists(sendFaxRequest.blocklists)
-            end
-
-            unless sendFaxRequest.retries.nil?
-              @xml.Retries(sendFaxRequest.retries)
-            end
-
-            unless sendFaxRequest.busyRetries.nil?
-              @xml.BusyRetries(sendFaxRequest.busyRetries)
-            end
-
-            unless sendFaxRequest.headerFormat.nil?
-              @xml.HeaderFormat(sendFaxRequest.headerFormat)
-            end
-
-            unless sendFaxRequest.documents.nil?
-              @xml.Documents {
-                for document in sendFaxRequest.documents
-                  @xml.Document{ |doc|
-                    doc.FileName(document.fileName);
-                    doc.FileData(document.fileData);
-                    unless document.order.nil?
-                      doc.Order(document.order);
-                    end
-                  }
+          end
+        end
+        xml.tag!('soapenv:Body') do
+          xml.tag!('v2:SendFaxRequest') do
+            xml.BroadcastRef(request.broadcastRef) unless request.broadcastRef.nil?
+            xml.SendRef(request.sendRef) unless request.sendRef.nil?
+            xml.FaxMessages do
+              request.faxMessages.each do |message|
+                xml.FaxMessage do
+                  xml.MessageRef(message.messageRef)
+                  xml.SendTo(message.sendTo)
+                  xml.SendFrom(message.sendFrom) unless message.sendFrom.nil?
+                  options(xml, message)
                 end
-              }
+              end
             end
+            options(xml, request, global: true)
+          end
+        end
+      end
+      xml.target!
+    end
 
-          }
-        }
-      }
+    private
+
+    # The schema places SendFrom differently on the request and on each message.
+    def options(xml, item, global: false)
+      unless item.documents.nil?
+        xml.Documents do
+          item.documents.each do |document|
+            xml.Document do
+              xml.FileName(document.fileName)
+              xml.FileData(document.fileData)
+              xml.Order(document.order || 0)
+            end
+          end
+        end
+      end
+      xml.Resolution(item.resolution) unless item.resolution.nil?
+      xml.Blocklists(item.blocklists) unless item.blocklists.nil?
+      xml.SendFrom(item.sendFrom) if global && !item.sendFrom.nil?
+      xml.ScheduledStartTime(item.scheduledStartTime) unless item.scheduledStartTime.nil?
+      xml.Retries(item.retries) unless item.retries.nil?
+      xml.BusyRetries(item.busyRetries) unless item.busyRetries.nil?
+      xml.HeaderFormat(item.headerFormat) unless item.headerFormat.nil?
     end
   end
 
-  def sendFax (sendFaxRequest)
-    @response = @client.call(:send_fax, xml: SendFaxRequestEnvelope.new.to_s(sendFaxRequest, @wssetoken))
-    return MonopondSendFaxResponse.new(@response.body[:send_fax_response])
+  def sendFax(request)
+    body = SendFaxRequestEnvelope.new.to_s(request, @wssetoken, @namespace)
+    response = @client.call(:send_fax, xml: body, soap_action: '')
+    MonopondSendFaxResponse.new(response.body.fetch(:send_fax_response))
   end
 
-  def faxStatus (faxStatusRequest)
-    @message = {}
-
-    unless faxStatusRequest.broadcastRef.nil?
-      @message["BroadcastRef"] = faxStatusRequest.broadcastRef
-    end
-
-    unless faxStatusRequest.messageRef.nil?
-      @message["MessageRef"] = faxStatusRequest.messageRef
-    end
-
-    unless faxStatusRequest.sendRef.nil?
-      @message["SendRef"] = faxStatusRequest.sendRef
-    end
-
-    unless faxStatusRequest.verbosity.nil?
-      @message["Verbosity"] = faxStatusRequest.verbosity
-    end
-
-    @response = @client.call(:fax_status, message:@message)
-    return MonopondFaxStatusResponse.new(@response.body[:fax_status_response])
+  def faxStatus(request)
+    message = references(request)
+    message['Verbosity'] = request.verbosity unless request.verbosity.nil?
+    response = @client.call(:fax_status, message: message, soap_action: '')
+    MonopondFaxStatusResponse.new(response.body.fetch(:fax_status_response))
   end
 
-  def stopFax (stopFaxRequest)
-    @message = {}
-
-    unless stopFaxRequest.broadcastRef.nil?
-      @message["BroadcastRef"] = stopFaxRequest.broadcastRef
-    end
-
-    unless stopFaxRequest.messageRef.nil?
-      @message["MessageRef"] = stopFaxRequest.messageRef
-    end
-
-    unless stopFaxRequest.sendRef.nil?
-      @message["SendRef"] = stopFaxRequest.sendRef
-    end
-
-    @response = @client.call(:stop_fax, message:@message)
+  def stopFax(request)
+    @client.call(:stop_fax, message: references(request), soap_action: '')
   end
 
-  def pauseFax (pauseFaxRequest)
-    @message = {}
-
-    unless pauseFaxRequest.broadcastRef.nil?
-      @message["BroadcastRef"] = pauseFaxRequest.broadcastRef
-    end
-
-    unless pauseFaxRequest.messageRef.nil?
-      @message["MessageRef"] = pauseFaxRequest.messageRef
-    end
-
-    unless pauseFaxRequest.sendRef.nil?
-      @message["SendRef"] = pauseFaxRequest.sendRef
-    end
-
-    @response = @client.call(:pause_fax, message:@message)
+  def pauseFax(request)
+    @client.call(:pause_fax, message: references(request), soap_action: '')
   end
 
-  def resumeFax (resumeFaxRequest)
-    @message = {}
+  def resumeFax(request)
+    @client.call(:resume_fax, message: references(request), soap_action: '')
+  end
 
-    unless resumeFaxRequest.broadcastRef.nil?
-      @message["BroadcastRef"] = resumeFaxRequest.broadcastRef
-    end
+  private
 
-    unless resumeFaxRequest.messageRef.nil?
-      @message["MessageRef"] = resumeFaxRequest.messageRef
-    end
+  def references(request)
+    refs = { 'MessageRef' => request.messageRef, 'SendRef' => request.sendRef,
+             'BroadcastRef' => request.broadcastRef }.compact
+    raise ArgumentError, 'Supply a nonblank fax reference' if refs.empty? || refs.values.any? { |v| v.to_s.strip.empty? }
 
-    unless resumeFaxRequest.sendRef.nil?
-      @message["SendRef"] = resumeFaxRequest.sendRef
-    end
-
-    @response = @client.call(:resume_fax, message:@message)
+    refs
   end
 end
 
 class MPENV
-  PRODUCTION = 'https://api.monopond.com/fax/soap/v2/?wsdl'
+  PRODUCTION = 'https://faxapi.monopond.com/api/fax/v2.1?wsdl'
   TEST = 'https://test.api.monopond.com/fax/soap/v2/?wsdl'
   LOCAL = 'http://localhost:8000/fax/soap/v2?wsdl'
 end
@@ -273,7 +160,8 @@ class MonopondFaxResultsResponse
   def initialize (response)
     @attempt = response[:@attempt]
     @result = response[:@result]
-    @error = MonopondFaxErrorResponse.new(response[:@error])
+    error = response[:error] || response[:@error]
+    @error = MonopondFaxErrorResponse.new(error) if error
     @cost = response[:@cost]
     @pages = response[:@pages]
     @scheduledStartTime = response[:@scheduled_start_time]
@@ -300,15 +188,12 @@ class MonopondFaxMessageResponse
     @sendRef = response[:@send_ref]
     @messageRef = response[:@message_ref]
 
-    unless response[:@fax_details].nil?
-      @faxDetails = MonopondFaxDetailsResponse.new(response[:@fax_details])
-    end
-
-    unless response[:@fax_results].nil?
-      @faxResults = []
-      for faxResult in response[:@fax_results]
-        faxResult << MonopondFaxResultsResponse.new(faxResult)
-      end
+    details = response[:fax_details] || response[:@fax_details]
+    @faxDetails = MonopondFaxDetailsResponse.new(details) if details
+    results = response.dig(:fax_results, :fax_result) || response[:@fax_results]
+    if results
+      rows = results.is_a?(Array) ? results : [results]
+      @faxResults = rows.map { |row| MonopondFaxResultsResponse.new(row) }
     end
   end
 end
@@ -405,16 +290,11 @@ end
 
 class MonopondSendFaxResponse
   attr_accessor :faxMessages
-  def initialize (response)
-    @faxMessages = []
-    @faxes = (response[:fax_messages][:fax_message])
-    if @faxes.class == Array
-      for faxMessage in @faxes
-        @faxMessages << MonopondFaxMessageResponse.new(faxMessage)
-      end
-    else
-      @faxMessages << MonopondFaxMessageResponse.new(@faxes)
-    end
+
+  def initialize(response)
+    rows = response.dig(:fax_messages, :fax_message)
+    rows = [rows] unless rows.is_a?(Array)
+    @faxMessages = rows.compact.map { |row| MonopondFaxMessageResponse.new(row) }
   end
 end
 
@@ -422,17 +302,13 @@ class MonopondFaxStatusRequest
   attr_accessor :broadcastRef, :messageRef, :sendRef, :verbosity
 end
 
-class MonopondFaxStatusResponse
-  attr_accessor :faxStatusTotals, :faxResultsTotals, :faxMessages
-  def initialize (response)
-    @faxStatusTotals = MonopondFaxStatusTotalsResponse.new(response[:fax_status_totals])
-    @faxResultsTotals = MonopondFaxResultTotalsResponse.new(response[:fax_results_totals])
-    @faxMessages = []
-    unless response[:fax_messages].nil?
-      for faxMessage in response[:fax_messages][:fax_message]
-        @faxMessages << MonopondFaxMessageResponse.new(faxMessage)
-      end
-    end
+class MonopondFaxStatusResponse < MonopondSendFaxResponse
+  attr_accessor :faxStatusTotals, :faxResultsTotals
+
+  def initialize(response)
+    super
+    @faxStatusTotals = MonopondFaxStatusTotalsResponse.new(response[:fax_status_totals]) if response[:fax_status_totals]
+    @faxResultsTotals = MonopondFaxResultTotalsResponse.new(response[:fax_results_totals]) if response[:fax_results_totals]
   end
 end
 
@@ -440,46 +316,8 @@ class MonopondStopFaxRequest
   attr_accessor :broadcastRef, :messageRef, :sendRef
 end
 
-class MonopondStopFaxResponse
-  attr_accessor :faxMessages
-  def initialize (response)
-    @faxMessages = []
-    unless response[:fax_messages].nil?
-      for faxMessage in response[:fax_messages][:fax_message]
-        @faxMessages << MonopondFaxMessageResponse.new(faxMessage)
-      end
-    end
-  end
-end
-
-class MonopondPauseFaxRequest
-  attr_accessor :broadcastRef, :messageRef, :sendRef
-end
-
-class MonopondPauseFaxResponse
-  attr_accessor :faxMessages
-  def initialize (response)
-    @faxMessages = []
-    unless response[:fax_messages].nil?
-      for faxMessage in response[:fax_messages][:fax_message]
-        @faxMessages << MonopondFaxMessageResponse.new(faxMessage)
-      end
-    end
-  end
-end
-
-class MonopondResumeFaxRequest
-  attr_accessor :broadcastRef, :messageRef, :sendRef
-end
-
-class MonopondResumeFaxResponse
-  attr_accessor:faxMessages
-  def initialize (response)
-    @faxMessages = []
-    unless response[:fax_messages].nil?
-      for faxMessage in response[:fax_messages][:fax_message]
-        @faxMessages << MonopondFaxMessageResponse.new(faxMessage)
-      end
-    end
-  end
-end
+class MonopondPauseFaxRequest < MonopondStopFaxRequest; end
+class MonopondResumeFaxRequest < MonopondStopFaxRequest; end
+class MonopondStopFaxResponse < MonopondSendFaxResponse; end
+class MonopondPauseFaxResponse < MonopondSendFaxResponse; end
+class MonopondResumeFaxResponse < MonopondSendFaxResponse; end
